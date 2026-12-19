@@ -1,5 +1,5 @@
 import {$, $$, termPattern, sourceURL, db, esc, icon, kinds, readLink, row, sectionTitle, source, tool, uniqueHeading} from './ui.js'
-import {localLink, sectionKey} from './links.js'
+import {historicalSection, historicalSlide, localLink, sectionKey} from './links.js'
 
 let parser, observer
 const main = $('main')
@@ -9,10 +9,19 @@ function highlight(code,lang) {
     window.hljs.highlight(code, {language:lang, ignoreIllegals:true}).value : esc(code)
 }
 
-function markdown(text) {
+function markdown(text, doc) {
   if(!parser) {
     parser = window.markdownit({html:true, highlight})
       .use(window.texmath,{engine:window.katex,delimiters:['dollars','brackets'],katexOptions:{strict:'ignore'}})
+  }
+  // These citations have multiline definitions. Markdown otherwise treats a
+  // one-word citation title as a relative URL and hides the title itself.
+  if(doc.id==='AIInfra/01AICluster/03SuperPod/02Solution.md') {
+    text=text.replace(/\[\^(\d+)\](?::[ \t]+(.+(?:\r?\n[ \t]+.+)*))?/g,(_,n,description)=>{
+      if(!description) return '[['+n+']](#note-'+n+')'
+      const entry=description.replace(/\r?\n[ \t]+/g,' ').replace(/(^|\s)(https?:\/\/\S+)$/,'$1<$2>')
+      return '<a name="note-'+n+'"></a>**['+n+']** '+entry
+    })
   }
   // Sphinx navigation directives have a real counterpart in the library sidebar.
   const body = text.replace(/^---\r?\n[\s\S]*?\n---\r?\n/,'')
@@ -20,7 +29,10 @@ function markdown(text) {
     .replace(/^\x60{3}\{image\} (.+)\n[\s\S]*?^\x60{3}/gm, '![]($1)')
     .replace(/^:{3,}.*$|^:(columns|reverse|gutter|margin):.*$/gm,'')
     .replace(/:white_check_mark:/g,'✓')
-  return parser.render(body)
+  // Escape FastVLM's literal token after Markdown has escaped the code blocks.
+  const html=parser.render(body)
+  return /^AIInfra\/05Infer\/06CompDistill\/Code02Quant\.(md|ipynb)$/.test(doc.id)
+    ? html.replaceAll('<image>', '&lt;image&gt;') : html
 }
 
 function sanitize(html) {
@@ -43,17 +55,18 @@ function notebook(doc, cells) {
   const root = document.createDocumentFragment()
   for (const [i,cell] of cells.entries()) {
     const part = document.createElement('div')
-    if(cell.kind==='markdown') part.append(sanitize(markdown(cell.text)))
+    if(cell.kind==='markdown') part.append(sanitize(markdown(cell.text,doc)))
     else if(cell.kind==='code') {
       part.className='cell'
       part.innerHTML=`<div class="cell-head"><b>In [${esc(cell.count ?? ' ')}]</b>Python
         <button data-copy aria-label="复制代码">${icon('copy',15)} 复制</button></div>
         <pre><code>${highlight(cell.text,'python')}</code></pre>`
-      for (const out of cell.outputs) {
+      for (const [j,out] of cell.outputs.entries()) {
         const el = document.createElement('div')
         el.className='output'
         if(out.type==='html') el.append(sanitize(out.text))
         else if(out.type.startsWith('image/')) {
+          el.id='sec-output-'+i+'-'+j
           const image = document.createElement('img')
           image.alt='单元格 '+ (i+1) +' 的图表'
           image.src=out.type==='image/svg+xml' ? 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(out.text) :
@@ -66,6 +79,15 @@ function notebook(doc, cells) {
     root.append(part)
   }
   return root
+}
+
+function externalLink(url,label) {
+  const link=document.createElement('a')
+  link.href=url
+  link.textContent=label
+  link.target='_blank'
+  link.rel='noopener noreferrer'
+  return link
 }
 
 function prepareLinks(body, doc) {
@@ -111,13 +133,15 @@ function prepareLinks(body, doc) {
       const button=document.createElement('button')
       const label=a.textContent.trim() || '附件'
       const subject=label==='文章' || label==='PPT' ? a.closest('tr')?.cells[1]?.textContent.trim() || label : label
+      const previous=historicalSlide(doc.id,raw)
       button.className='missing'
       button.dataset.search=doc.source
       button.dataset.query=subject.replace(/^\d+[.、\s]*/,'').slice(0,50)
       button.title='此版本未提供该链接，搜索相关资料'
-      button.innerHTML=esc(label)+' '+icon('search',13)
+      button.innerHTML=(previous?'PPT 缺失':esc(label))+' '+icon('search',13)
       button.setAttribute('aria-label',label+'链接缺失，搜索相关资料')
       a.replaceWith(button)
+      if(previous) button.closest('td')?.append(document.createElement('br'),externalLink(previous,'历史版本 PDF'))
     } else {
       a.setAttribute('href',resolved)
       if(!resolved.startsWith('#')) {
@@ -132,6 +156,18 @@ function prepareLinks(body, doc) {
     const name=img.alt || '插图'
     if(!src.startsWith('data:image/')) {
       try { src=localLink(src,doc,'') } catch { src=null }
+      if(src?.startsWith('#read/') && src.includes('.ipynb?section=output-')) {
+        const link=document.createElement('a')
+        link.href=src
+        link.textContent='在配套 Notebook 查看原图'
+        img.replaceWith(link)
+        continue
+      }
+      // Two missing local diagrams have the source URL as their literal alt text.
+      if(!src && doc.id==='AIInfra/01AICluster/03SuperPod/01Challenge.md' && name.startsWith('https://')) {
+        img.replaceWith(externalLink(name,'打开原文标注的图片来源'))
+        continue
+      }
       if(!src || !src.startsWith('https://raw.githubusercontent.com/')) {
         const link=img.closest('a[href]')
         if (link) {
@@ -240,7 +276,8 @@ function toc(el,doc) {
 export function showSection(name) {
   $('#unavailable')?.remove()
   if(!name) return scrollTo(0,0)
-  const key=sectionKey($('#article')?.dataset.doc,name)
+  const id=$('#article')?.dataset.doc
+  const key=sectionKey(id,name)
   const target=document.getElementById('sec-'+key) || document.getElementById('sec-'+key.replace(/-{2,}/g,'-'))
   if(target) return target.scrollIntoView()
   const notice=document.createElement('div')
@@ -248,6 +285,8 @@ export function showSection(name) {
   notice.className='reader-note'
   notice.setAttribute('role','status')
   notice.textContent='这个版本未找到对应小节。'
+  const previous=historicalSection(id,key)
+  if(previous) notice.append(externalLink(previous.url,'历史版本 · '+previous.title+' ↗'))
   if($('#outline a')) {
     const details=document.createElement('details')
     details.innerHTML='<summary>查看本页目录</summary>'
@@ -309,7 +348,7 @@ export function viewDoc(doc,data,isSaved,params) {
   body.dataset.doc=doc.id
   if(data.cells) body.append(notebook(doc,data.cells))
   else if(data.language) body.innerHTML=`<pre><code>${highlight(data.text,data.language)}</code></pre>`
-  else body.append(sanitize(markdown(data.text)))
+  else body.append(sanitize(markdown(data.text,doc)))
   const first=$('h1',body)
   if(first && !first.previousElementSibling && doc.title!=='课程总目录') {
     const key=uniqueHeading(first.textContent.trim())

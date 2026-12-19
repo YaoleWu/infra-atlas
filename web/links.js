@@ -5,6 +5,9 @@ import {asset, db, readLink, uniqueHeading} from './ui.js'
 const renamed = new Map(Object.entries({
   'AIInfra/01AICluster/01Roadmap/03TrendSoft.md':'03TrendBaseSoft.md',
   'AIInfra/01AICluster/01Roadmap/04Develop1.md':'05Develop1.md',
+  'AIInfra/01AICluster/02L0L1Base/06Others.md':'06Power.md',
+  'AIInfra/01AICluster/02L0L1Base/06Others.pdf':'06Power.pdf',
+  'AIInfra/03DockCloud/01Roadmap/images/00outline.png':'../images_src/00outline.png',
   'AIInfra/02StorComm/01Storage':'05StorforAI',
   'AIInfra/02StorComm/02Communicate':'03CollectComm',
   'AIInfra/02StorComm/03CommLibrary':'04CommLibrary',
@@ -97,20 +100,50 @@ export function sectionKey(id,name) {
   return moved && Object.hasOwn(moved,key) ? moved[key] : key
 }
 
+// Show historical sources only as optional links after the pinned lookup fails.
+const cudaRevision='1220c9ecddaf67faef6e164c9900efa2295faaf8'
+const historicalSections=new Map([
+  ['ai-infra-hpc/02hpc/05cuda/readme.md#4-其他内存类型补充',[cudaRevision,'4. 其他内存类型补充']],
+  ['ai-infra-hpc/02hpc/05cuda/readme.md#总结与修正',[cudaRevision,'总结与修正']],
+  ['ai-infra-hpc/03link/08infiniband/rdma.md#rocev1与rocev2性能的差异',
+    ['9f95c58f950bcd8b6fbba29c05a3185b8642a137','RoCEv1 与 RoCEv2 性能的差异']]
+])
+
+export function historicalSection(id,key) {
+  const entry=historicalSections.get(id+'#'+key)
+  if(!entry) return
+  const [rev,title]=entry
+  const [course,...path]=id.split('/')
+  return {title,url:'https://github.com/'+db.sources[course].repo+'/blob/'+rev+'/'+path.join('/')+'#'+encodeURIComponent(key)}
+}
+
+export function historicalSlide(id,raw) {
+  if(id==='aisystem-docs/04Inference02Mobilenet/README.md' && raw==='./03Transform.pdf') {
+    // Same Git blob as the former Sphinx download named 03Transform.pdf.
+    return 'https://github.com/Infrasys-AI/aisystem-docs/blob/c91b3dbf94b8fcd7597e886d7890930ec45dbfda/04Inference02Mobilenet/03Transformer.pdf'
+  }
+}
+
 export function localLink(url,doc,label) {
   let raw=url.trim()
   if(!raw) return null
   if(raw.startsWith('#')) return readLink(doc.id)+'?section='+encodeURIComponent(decodeURIComponent(raw.slice(1)))
   if(/^https?:\/\/calvinxky\.github\.io\/InfraTech\/3d_models\/?$/i.test(raw)) return '#viewer'
-  if(doc.source==='aisystem-docs') raw=raw.replace(/^https:\/\/infrasys-ai\.github\.io\/aisystem-docs\//i,'/aisystem-docs/').replace(/\.html(?=#|$)/,'.md')
+  if(doc.source==='aisystem-docs') raw=raw.replace(/^https:\/\/infrasys-ai\.github\.io\/aisystem-docs\//i,'/aisystem-docs/')
   if(doc.source==='ai-infra-hpc') raw=raw.replace(/^https:\/\/github\.com\/jinbooooom\/ai-infra-hpc\/(tree|blob)\/(main|master)\//i,'/ai-infra-hpc/')
-  if(doc.source==='AIInfra') raw=raw.replace(/^https:\/\/infrasys-ai\.github\.io\/aiinfra-docs\//i,'/AIInfra/').replace(/\.html(?=#|$)/,'.md')
+  if(doc.source==='AIInfra') raw=raw.replace(/^https:\/\/infrasys-ai\.github\.io\/aiinfra-docs\//i,'/AIInfra/')
   if(/^(https?:|mailto:|\/\/)/i.test(raw)) return raw
+  if(doc.source==='AIInfra' || doc.source==='aisystem-docs') raw=raw.replace(/\.html(?=#|$)/,'.md')
   if(raw.startsWith('/images/')) raw='.'+raw
   const target=new URL(raw,'https://local.invalid/'+doc.id)
   const path=decodeURIComponent(target.pathname).slice(1).replace(/\/$/,'')
   const key=resolveFile(path,label.trim(),doc)
   if(!key) {
+    // The exported PNG is missing, but the matching code cell has its saved plot.
+    if(doc.id==='AIInfra/05Infer/06CompDistill/Code01Precision.md' && path==='AIInfra/05Infer/06CompDistill/images/output_26_0.png') {
+      const notebook='AIInfra/05Infer/06CompDistill/Code01Precision.ipynb'
+      if(db.byId.has(notebook)) return readLink(notebook)+'?section=output-26-0'
+    }
     if(path==='InfraTech/docs/Ascend_npu_910b_910c') {
       const {repo,rev}=db.sources.InfraTech
       return 'https://github.com/'+repo+'/tree/'+rev+'/'+path.slice('InfraTech/'.length)
