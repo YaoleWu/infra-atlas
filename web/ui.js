@@ -37,10 +37,16 @@ export const splitBy = (items, key) => {
   }
   return groups
 }
-export const getJSON = async (url, signal) => {
-  const r = await fetch(url, {signal})
-  if (!r.ok) throw new Error('读取失败')
-  return r.json()
+export async function getJSON(url) {
+  const controller = new AbortController()
+  const timer = setTimeout(()=>controller.abort(),18000)
+  try {
+    const r = await fetch(url, {signal:controller.signal})
+    if (!r.ok) throw new Error('读取失败')
+    return await r.json()
+  } finally {
+    clearTimeout(timer)
+  }
 }
 export const tool = (name, label, attrs = '') => `<button class="tool" aria-label="${label}" title="${label}" ${attrs}>${icon(name)}</button>`
 export const typeIcon = doc => icon(kinds[doc.kind][1], 17)

@@ -8,7 +8,7 @@ from sources import ROOT, sources
 DIST = ROOT / "dist"
 MODULES = ROOT / "node_modules"
 WEB = ("index.html", "app.js", "ui.js", "reader.js", "library.js", "chip.js",
-       "search.js", "style.css", "reader.css", "logo.svg")
+       "search.js", "links.js", "style.css", "reader.css", "logo.svg")
 DATA = ("catalog.json", "paths.json", "keywords.json")
 VENDOR = {
     "markdown.js": "markdown-it/dist/browser/markdown-it.umd.min.js",

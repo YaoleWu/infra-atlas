@@ -90,6 +90,7 @@ def keywords(text):
 def build(source_root):
     pins = sources()
     docs, media, search = {}, [], defaultdict(list)
+    downloads = {}
     intro = ""
     for name, pin in pins.items():
         root = source_root / name
@@ -155,14 +156,24 @@ def build(source_root):
                 if any(p.startswith(str(rel.parent)+"/") and p.endswith("_architecture.jpg") for p in paths):
                     kind = "model"
                     title = re.sub(r"\s*模型(简介|介绍)$", "", title)
+            # Sphinx exports course slides under _downloads/<hash of relative path>/.
+            # Check the full path against the pinned tree: different chapters reuse file names.
+            if name == SYSTEM:
+                for filename in re.findall(r"\]\(\./([^()/#?]+\.pdf)\)", text, re.I):
+                    logical = (rel.parent / filename).as_posix()
+                    slug = hashlib.md5(logical.encode(), usedforsecurity=False).hexdigest()
+                    pdf = f"_downloads/{slug}/{filename}"
+                    if pdf in paths:
+                        downloads[f"{name}/{logical}"] = f"{name}/{pdf}"
             if key == "InfraTech/README.md":
                 intro = text
             for token in keywords(text):
                 search[token].append(len(docs))
             docs[key] = dict(id=key, title=title, source=name, group=group, section=section, kind=kind)
         media.extend(f"{name}/{p}" for p in sorted(paths) if Path(p).suffix.lower() in MEDIA
-                     and (name != SYSTEM or p.startswith("images/")))
-    catalog = {"sources": pins, "docs": list(docs.values()), "media": media, "articles": article_index(intro, docs)}
+                     and (name != SYSTEM or p.startswith("images/") or p == "_static/logo-square.svg"))
+    catalog = {"sources": pins, "docs": list(docs.values()), "media": media,
+               "downloads": downloads, "articles": article_index(intro, docs)}
     for name, data in [("catalog", catalog), ("keywords", dict(sorted(search.items())))]:
         with (ROOT / "data" / f"{name}.json").open("w", encoding="utf8") as out:
             json.dump(data, out, ensure_ascii=False, separators=(",", ":"))

@@ -3,9 +3,10 @@ import { $, $$, courses, db, esc, getJSON, icon, readLink, routeLink,
 import { readDoc, viewerURL } from './library.js'
 import { chip } from './chip.js'
 import { viewDoc, showSection } from './reader.js'
-import { setupSearch, openSearch } from './search.js'
+import { setupSearch, openSearch, searchPosition } from './search.js'
 
 const main = $('main')
+history.scrollRestoration='manual'
 const narrow = matchMedia('(max-width: 850px)')
 const saved = new Set(storage('saved') || [])
 let recent = storage('recent') || []
@@ -225,15 +226,45 @@ function theme(dark) {
 }
 function parseHash() {
   const [path, query] = location.hash.slice(1).split('?')
-  const [name, ...parts] = path.split('/').map(decodeURIComponent)
+  const [name, ...parts] = path.split('/').map(part=>{
+    try { return decodeURIComponent(part) } catch { return part }
+  })
   return [name || 'home',parts,new URLSearchParams(query)]
 }
 
+// Attach transient view state to the entry being left, including repeated visits to the same URL.
+function rememberView(link) {
+  const search=searchPosition()
+  if(search) search.link=link
+  history.replaceState({
+    y:window.scrollY,
+    chapters:$$('.chapter',main).map(el=>el.open),
+    search
+  },'')
+}
+
+function restoreView(state) {
+  if(!state) return
+  if(state.chapters?.length) {
+    const chapters=$$('.chapter',main)
+    chapters.forEach((el,i)=>el.open=state.chapters[i])
+    const expand=$('[data-expand]',main)
+    if(expand) expand.textContent=chapters.every(el=>el.open)?'收起全部':'展开全部'
+  }
+  window.scrollTo(0,state.y)
+  if(state.search) openSearch(state.search.category,state.search)
+}
+
 async function render() {
+  const state=history.state
+  $('#drawer').close()
+  $('#search').close()
+  $('#zoom').close()
   const [route,parts,params] = parseHash()
   const id = parts.join('/')
   if(current && route==='read' && current.id===id && $('#article') && !params.has('q')) {
     showSection(params.get('section'))
+    if(state) restoreView(state)
     return
   }
   pending?.abort()
@@ -269,38 +300,53 @@ async function render() {
       break
     case 'read':
       if(current) {
-        main.innerHTML = '<div class="pending" role="status">正在读取资料…</div>'
+        const actions=`<div class="actions">
+          <button class="btn" data-retry>重试</button>
+          <a class="text-link" href="${sourceURL(id)}" target="_blank" rel="noopener noreferrer">在 GitHub 上打开原文 ${icon('external-link',15)}</a>
+        </div>`
+        main.innerHTML = `<div class="pending"><p role="status">正在读取资料…</p>${actions}</div>`
+        window.scrollTo(0,0)
         try {
           const data = await readDoc(current, signal)
           if(signal.aborted) return
           viewDoc(current, data, saved.has(id), params)
           recent = [id,...recent.filter(k=>k!==id)].slice(0,60)
           storage('recent', recent)
+          restoreView(state)
           return
-        } catch(e) {
+        } catch {
           if(signal.aborted) return
-          console.error(e)
-          content = empty('暂时无法读取这份资料', `<p>请检查网络后刷新，或<a href="${sourceURL(id)}" target="_blank" rel="noopener noreferrer">在 GitHub 上打开原文</a>。</p>`)
+          content = empty('暂时无法读取这份资料',actions)
           break
         }
       }
+      content = empty('没有找到这份资料',`<p>当前版本未收录这个路径。</p>
+        <div class="actions"><button class="btn" data-search>搜索资料</button>
+        ${Object.hasOwn(courses,parts[0]) ? `<a class="text-link" href="${routeLink(parts[0])}">返回 ${courses[parts[0]].name} 目录</a>` : ''}</div>`)
+      break
     default: content = empty('没有找到这份资料')
   }
   main.innerHTML = content
-  window.scrollTo(0,0)
   main.focus({preventScroll:true})
+  if(state) restoreView(state)
+  else window.scrollTo(0,0)
 }
 
 document.addEventListener('click', event => {
   const el = event.target.closest('a,button')
   if(!el) return
   if(el.matches('a[href^="#"]') && !event.metaKey && !event.ctrlKey) {
+    if(el.hash!==location.hash) rememberView(el.hash)
     $('#drawer').close()
     $('#search').close()
     if(el.hash === location.hash) {
       if(el.hash.startsWith('#read/')) showSection(parseHash()[2].get('section'))
       else scrollTo(0,0)
     }
+  } else if (el.hasAttribute('data-retry')) {
+    render()
+  } else if (el.hasAttribute('data-reload')) {
+    location.reload()
   } else if (el.hasAttribute('data-menu')) {
     if(narrow.matches) $('#drawer').showModal()
     else document.body.classList.toggle('collapsed')
@@ -310,7 +356,7 @@ document.addEventListener('click', event => {
     el.innerHTML = icon(dark ? 'sun' : 'moon')
     el.title = dark?'切换到浅色':'切换到深色'
     el.setAttribute('aria-label',el.title)
-  } else if (el.hasAttribute('data-search')) openSearch(el.dataset.search)
+  } else if (el.hasAttribute('data-search')) openSearch(el.dataset.search,el.dataset.query?{query:el.dataset.query}:null)
   else if (el.hasAttribute('data-expand')) {
     const open = el.textContent === '展开全部'
     $$('.chapter').forEach(d=>d.open=open)
@@ -339,5 +385,5 @@ async function boot() {
 }
 boot().catch(e=>{
   console.error(e)
-  main.innerHTML = '<p class="pending">资料库暂时不可用。请检查网络后刷新页面。</p>'
+  main.innerHTML = '<div class="pending"><p>资料库暂时不可用，请检查网络。</p><button class="btn" data-reload>重试</button></div>'
 })

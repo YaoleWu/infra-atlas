@@ -47,11 +47,13 @@ function keywords(q) {
 }
 
 let index
-export async function searchDocs(query, signal) {
-  // Load the inverted index only on first search. The document list works without it.
+export function loadIndex() {
+  // Keep a single download in flight across keystrokes. A failed request can be retried.
   if(!index) index=getJSON('data/keywords.json').catch(()=>{index=null;return null})
-  const postings=await index
-  if(signal.aborted) return []
+  return index
+}
+
+export function searchDocs(query, postings) {
   const words=query.split(/\s+/).map(flat).filter(Boolean).slice(0,10)
   if(!words.length) return []
   const lookup=words.map(w=>keywords(w).map(token=>new Set(postings?.[token] instanceof Array?postings[token]:[])))

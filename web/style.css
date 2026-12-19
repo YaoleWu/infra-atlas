@@ -42,6 +42,7 @@ small,.muted {color:var(--muted);font-size:13px}
 .tool,.meta a {width:34px;height:34px;flex:none;border-radius:7px;color:var(--sub)}
 .tool:hover,.meta a:hover,.btn:hover,.viewer-btn:hover {color:var(--text);background:var(--soft)}
 .tool[aria-pressed=true] {color:var(--accent);background:var(--tint)}
+#sidebar:empty {display:none}
 #sidebar {
   position:fixed;top:0;left:0;bottom:0;display:flex;flex-direction:column;width:var(--side-width);
   border-right:1px solid var(--border);background:var(--side);z-index:5
@@ -86,6 +87,8 @@ nav .nav-row[aria-current],.nested>div>a[aria-current] {background:var(--tint);c
 main {width:100%;max-width:1370px;padding:0 var(--pad) 60px;margin:0 auto}
 main.page {padding-top:41px}
 .pending,.empty {text-align:center;padding:90px 15px;color:var(--muted)}
+.pending .actions,.empty .actions {margin-top:18px;justify-content:center}
+.pending [data-reload] {margin:15px}
 .empty h2 {margin:15px auto}
 .empty>a {color:var(--accent);display:block;margin-top:14px}
 .exercise {border-radius:9px;background:var(--tint);color:var(--sub);padding:17px 20px;margin:20px 0}

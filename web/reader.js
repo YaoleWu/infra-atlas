@@ -1,6 +1,7 @@
-import {$, $$, termPattern, asset, sourceURL, db, esc, icon, kinds, readLink, row, sectionTitle, source, tool, uniqueHeading} from './ui.js'
+import {$, $$, termPattern, sourceURL, db, esc, icon, kinds, readLink, row, sectionTitle, source, tool, uniqueHeading} from './ui.js'
+import {localLink, sectionKey} from './links.js'
 
-let parser, lower, observer
+let parser, observer
 const main = $('main')
 const textBlock = text => `<pre><code>${esc(text)}</code></pre>`
 function highlight(code,lang) {
@@ -24,12 +25,13 @@ function markdown(text) {
 
 function sanitize(html) {
   // Resolve imported image sources before the browser tries to load them.
-  const pending = html.replace(/(<img\b[^>]*?\s)src\s*=/gi, '$1data-atlas-src=')
+  const pending = html.replace(/(<a\b[^>]*?\s)(?:name|id)\s*=/gi,'$1data-atlas-anchor=')
+    .replace(/(<img\b[^>]*?\s)src\s*=/gi, '$1data-atlas-src=')
   const fragment = window.DOMPurify.sanitize(pending, {
     RETURN_DOM_FRAGMENT:true, USE_PROFILES:{html:true,mathMl:true,svg:true},
     FORBID_TAGS:['form','input','style','textarea','button','video','audio','iframe','object','embed','link','use'],
     FORBID_ATTR:['srcset','autofocus','id','name','target','form','tabindex'],
-    ALLOW_DATA_ATTR:false, ADD_ATTR:['data-atlas-src']
+    ALLOW_DATA_ATTR:false, ADD_ATTR:['data-atlas-src','data-atlas-anchor']
   })
   for (const el of $$('[style]',fragment)) {
     if (!el.closest('.katex')) el.removeAttribute('style')
@@ -66,55 +68,56 @@ function notebook(doc, cells) {
   return root
 }
 
-function resolveFile(path, label, doc) {
-  if(!lower) {
-    lower = new Map()
-    for (const key of [...db.byId.keys(),...db.media]) {
-      const keyLower = key.toLowerCase()
-      lower.set(keyLower, lower.has(keyLower) ? null : key)
-    }
-  }
-  // Try the exact file first. On the case-sensitive course image two spellings can coexist.
-  const candidates = [path]
-  if(label.endsWith('.ipynb')) candidates.unshift(path+'/'+label,path.slice(0,path.lastIndexOf('/')+1)+label)
-  if(path.startsWith('aisystem-docs/')) {
-    candidates.push(path.replace(/^(aisystem-docs\/\d{2}[a-z]+)\/(\d{2})/i,'$1$2'))
-    candidates.push(path.replace(/\.html$/,'.md'))
-  }
-  for (const candidate of candidates) {
-    for(const key of [candidate, candidate+'/README.md',candidate+'.md']) {
-      if(db.byId.has(key)) return key
-      if(lower.get(key.toLowerCase())) return lower.get(key.toLowerCase())
-    }
-  }
-  if(label.endsWith('.ipynb')) return db.items.find(d=>d.source===doc.source && d.id.endsWith('/'+label))?.id
-}
-
-function localLink(url, doc, label) {
-  let raw=url.trim()
-  if(raw.startsWith('#')) return readLink(doc.id) + '?section=' + encodeURIComponent(decodeURIComponent(raw.slice(1)))
-  if(/^https?:\/\/calvinxky\.github\.io\/InfraTech\/3d_models\/?$/i.test(raw)) return '#viewer'
-  if(doc.source==='aisystem-docs') raw=raw.replace(/^https:\/\/infrasys-ai\.github\.io\/aisystem-docs\//i,'/aisystem-docs/').replace(/\.html(?=#|$)/,'.md')
-  if(doc.source==='ai-infra-hpc') raw=raw.replace(/^https:\/\/github.com\/jinbooooom\/ai-infra-hpc\/(tree|blob)\/(main|master)\//i,'/ai-infra-hpc/')
-  if(doc.source==='AIInfra') raw=raw.replace(/^https:\/\/infrasys-ai.github.io\/aiinfra-docs\//i,'/AIInfra/').replace(/\.html(?=#|$)/,'.md')
-  if(/^(https?:|mailto:|\/\/)/i.test(raw)) return raw
-  const target=new URL(raw,'https://local.invalid/'+doc.id)
-  const path=decodeURIComponent(target.pathname).slice(1).replace(/\/$/,'')
-  const key=resolveFile(path,label.trim(),doc)
-  if(!key) return /^https?:/i.test(url) ? url : null
-  if(!db.byId.has(key)) return asset(key)
-  return readLink(key) + (target.hash ? '?section='+encodeURIComponent(decodeURIComponent(target.hash.slice(1))) : '')
-}
-
 function prepareLinks(body, doc) {
+  // Scope named anchors and paired footnotes to the article, never import raw DOM IDs.
+  function anchor(el, key) {
+    if(!el || !key || document.getElementById('sec-'+key)) return
+    el.id='sec-'+key
+  }
+  // The CUDA course gives its memory diagram a bold label instead of a heading.
+  if(doc.id==='ai-infra-hpc/02hpc/05cuda/readme.md') {
+    const diagram=$$('p > strong:only-child',body).find(el=>el.textContent==='层级关系示意图')
+    anchor(diagram,'层级关系示意图')
+  }
+  for(const a of $$('a[data-atlas-anchor]',body)) {
+    anchor(a,uniqueHeading(a.dataset.atlasAnchor))
+    a.removeAttribute('data-atlas-anchor')
+  }
+  for(const a of $$('a[href^="#endnote-"]',body)) {
+    const match=/^#endnote-(ref-)?(\d+)$/.exec(a.getAttribute('href'))
+    if(match) anchor(match[1]?a.closest('li'):a, (match[1]?'endnote-':'endnote-ref-')+match[2])
+  }
   for(const a of $$('a[href]',body)) {
     const raw=a.getAttribute('href')
-    let resolved
-    try { resolved=localLink(raw,doc,a.textContent) } catch {}
+    let resolved,slide
+    try {
+      resolved=localLink(raw,doc,a.textContent)
+      if(!resolved && /\.md$/i.test(raw)) slide=localLink(raw.replace(/\.md$/i,'.pdf'),doc,'')
+    } catch {
+      // A malformed upstream URL must not interrupt the rest of the chapter.
+    }
+    if(slide?.startsWith('https://raw.githubusercontent.com/')) {
+      a.textContent='查看同名课件（PDF）'
+      resolved=slide
+    }
     if(!resolved) {
-      a.removeAttribute('href')
-      a.className='missing'
-      a.title='此版本未收录该附件'
+      if(!raw.trim()) {
+        const span=document.createElement('span')
+        span.textContent=a.textContent+'（未提供）'
+        span.className='muted'
+        a.replaceWith(span)
+        continue
+      }
+      const button=document.createElement('button')
+      const label=a.textContent.trim() || '附件'
+      const subject=label==='文章' || label==='PPT' ? a.closest('tr')?.cells[1]?.textContent.trim() || label : label
+      button.className='missing'
+      button.dataset.search=doc.source
+      button.dataset.query=subject.replace(/^\d+[.、\s]*/,'').slice(0,50)
+      button.title='此版本未提供该链接，搜索相关资料'
+      button.innerHTML=esc(label)+' '+icon('search',13)
+      button.setAttribute('aria-label',label+'链接缺失，搜索相关资料')
+      a.replaceWith(button)
     } else {
       a.setAttribute('href',resolved)
       if(!resolved.startsWith('#')) {
@@ -145,13 +148,17 @@ function prepareLinks(body, doc) {
     }
     img.referrerPolicy='no-referrer'
     img.addEventListener('error',()=>{
-      const link=document.createElement('a')
-      link.href=sourceURL(doc.id)
-      link.target='_blank'
-      link.rel='noopener noreferrer'
-      link.textContent='在上游查看'+name
-      ;(img.closest('.figure') || img).replaceWith(link)
-    },{once:true})
+      const figure=img.closest('.figure') || img.closest('a') || img
+      const notice=document.createElement('span')
+      notice.className='image-error'
+      notice.innerHTML=`${esc(name)}加载失败 <button class="btn">重试</button>
+        <a href="${sourceURL(doc.id)}" target="_blank" rel="noopener noreferrer">查看上游原文</a>`
+      notice.querySelector('button').addEventListener('click',()=>{
+        notice.replaceWith(figure)
+        img.src=src
+      })
+      figure.replaceWith(notice)
+    })
     img.loading='lazy'
     img.decoding='async'
     if(img.getAttribute('src')!==src) img.src=src
@@ -179,7 +186,7 @@ function prepareLinks(body, doc) {
 function toc(el,doc) {
   const nav=$('#outline')
   const anchors=[]
-  const used = new Set()
+  const used = new Set($$('[id^="sec-"]',main).map(el=>el.id.slice(4)))
   for(const h of $$('h1,h2,h3,h4',el)) {
     if(h.tagName==='H1') {
       const replacement=document.createElement('h2')
@@ -187,7 +194,7 @@ function toc(el,doc) {
       h.replaceWith(replacement)
     }
   }
-  for(const h of $$('h2,h3,h4',el)) {
+  for(const h of $$('h2,h3,h4,h5,h6',el)) {
     const name=h.textContent.trim()
     if(!name) continue
     const slug=uniqueHeading(name)||'section'
@@ -218,9 +225,24 @@ function toc(el,doc) {
 }
 
 export function showSection(name) {
-  const target=name && document.getElementById('sec-'+uniqueHeading(name))
-  if(target) target.scrollIntoView()
-  else scrollTo(0,0)
+  $('#unavailable')?.remove()
+  if(!name) return scrollTo(0,0)
+  const key=sectionKey($('#article')?.dataset.doc,name)
+  const target=document.getElementById('sec-'+key) || document.getElementById('sec-'+key.replace(/-{2,}/g,'-'))
+  if(target) return target.scrollIntoView()
+  const notice=document.createElement('div')
+  notice.id='unavailable'
+  notice.className='reader-note'
+  notice.setAttribute('role','status')
+  notice.textContent='这个版本未找到对应小节。'
+  if($('#outline a')) {
+    const details=document.createElement('details')
+    details.innerHTML='<summary>查看本页目录</summary>'
+    for(const a of $$('#outline a')) details.append(a.cloneNode(true))
+    notice.append(details)
+  }
+  $('#article')?.before(notice)
+  scrollTo(0,0)
 }
 
 function highlightMatch(body, q) {
@@ -271,11 +293,19 @@ export function viewDoc(doc,data,isSaved,params) {
       ${books.length?'<button data-jump="lessons">关联课程</button>':''}
       <button data-jump="top">${icon('arrow-up',14)} 返回顶部</button></aside></div>`
   const body=$('#article')
+  body.dataset.doc=doc.id
   if(data.cells) body.append(notebook(doc,data.cells))
   else if(data.language) body.innerHTML=`<pre><code>${highlight(data.text,data.language)}</code></pre>`
   else body.append(sanitize(markdown(data.text)))
   const first=$('h1',body)
-  if(first && !first.previousElementSibling && doc.title!=='课程总目录') first.remove()
+  if(first && !first.previousElementSibling && doc.title!=='课程总目录') {
+    const key=uniqueHeading(first.textContent.trim())
+    if(key) $('article>h1',main).id='sec-'+key
+    first.remove()
+  }
+  if(!body.textContent.trim() && !$('img',body)) {
+    body.innerHTML='<p class="reader-note">当前版本暂未提供正文。可以查看原文，或从下方继续阅读相邻章节。</p>'
+  }
   prepareLinks(body,doc)
   toc(body,doc)
   const q=params.get('q')
