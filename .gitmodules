@@ -1,0 +1,16 @@
+[submodule "sources/InfraTech"]
+	path = sources/InfraTech
+	url = https://github.com/CalvinXKY/InfraTech.git
+	shallow = true
+[submodule "sources/AIInfra"]
+	path = sources/AIInfra
+	url = https://github.com/Infrasys-AI/AIInfra.git
+	shallow = true
+[submodule "sources/aisystem-docs"]
+	path = sources/aisystem-docs
+	url = https://github.com/Infrasys-AI/aisystem-docs.git
+	shallow = true
+[submodule "sources/ai-infra-hpc"]
+	path = sources/ai-infra-hpc
+	url = https://github.com/jinbooooom/ai-infra-hpc.git
+	shallow = true

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Infra Atlas · AI Infra 学习站</title>
+  <meta name="description" content="按问题浏览 AI Infra 课程、Notebook 与模型架构，覆盖 GPU、分布式训练、推理调度和通信。">
+  <meta name="referrer" content="no-referrer">
+  <link rel="icon" href="./logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./vendor/katex.css">
+  <script defer src="./vendor/markdown.js"></script>
+  <script defer src="./vendor/purify.js"></script>
+  <script defer src="./vendor/katex.js"></script>
+  <script defer src="./vendor/texmath.js"></script>
+  <script defer src="./vendor/syntax.js"></script>
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <aside id="sidebar" aria-label="学习站侧栏"></aside>
+  <dialog id="drawer" closedby="any" aria-label="学习导航"></dialog>
+  <div id="workspace">
+    <header id="bar"></header>
+    <main tabindex="-1">
+      <div class="pending" role="status">正在读取课程目录…</div>
+      <noscript>请启用 JavaScript 后打开学习站。</noscript>
+    </main>
+  </div>
+  <dialog id="search" aria-label="全文搜索" closedby="any">
+    <form method="dialog"><button aria-label="关闭搜索">Esc</button></form>
+    <search>
+      <label><svg class="icon" aria-hidden="true"><use href="./vendor/icons.svg#search"/></svg>
+        <input type="text" inputmode="search" placeholder="搜索课程、Notebook、模型架构…" aria-label="搜索全部资料" maxlength="180" autofocus>
+        <button type="button" class="tool" aria-label="清空搜索" hidden><svg class="icon" aria-hidden="true"><use href="./vendor/icons.svg#x"/></svg></button>
+      </label>
+      <div id="filters"></div>
+    </search>
+    <div id="matches"></div>
+  </dialog>
+  <dialog id="zoom" aria-label="查看大图" closedby="any">
+    <div class="zoom-bar">
+      <span></span>
+      <button class="tool" data-scale="out" aria-label="缩小"><svg class="icon" aria-hidden="true"><use href="./vendor/icons.svg#zoom-out"/></svg></button>
+      <button data-scale="fit">适应窗口</button>
+      <button class="tool" data-scale="in" aria-label="放大"><svg class="icon" aria-hidden="true"><use href="./vendor/icons.svg#zoom-in"/></svg></button>
+      <form method="dialog"><button class="tool" aria-label="关闭大图" autofocus><svg class="icon" aria-hidden="true"><use href="./vendor/icons.svg#x"/></svg></button></form>
+    </div>
+    <div id="picture"></div>
+  </dialog>
+</body>
+</html>
