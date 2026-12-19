@@ -146,8 +146,20 @@ function prepareLinks(body, doc) {
         continue
       }
     }
+    // Full-resolution architecture diagrams may take a while to decode on a phone.
+    let waiting
+    if(doc.kind==='model' && src.startsWith('https://raw.githubusercontent.com/')) {
+      waiting=document.createElement('span')
+      waiting.className='image-wait'
+      waiting.innerHTML=`<span role="status">正在加载架构图…</span>
+        <a href="${esc(src)}" target="_blank" rel="noopener noreferrer">单独打开原图</a>`
+      const target=img.closest('a') || img
+      target.before(waiting)
+      img.addEventListener('load',()=>waiting.remove())
+    }
     img.referrerPolicy='no-referrer'
     img.addEventListener('error',()=>{
+      waiting?.remove()
       const figure=img.closest('.figure') || img.closest('a') || img
       const notice=document.createElement('span')
       notice.className='image-error'
@@ -155,6 +167,7 @@ function prepareLinks(body, doc) {
         <a href="${sourceURL(doc.id)}" target="_blank" rel="noopener noreferrer">查看上游原文</a>`
       notice.querySelector('button').addEventListener('click',()=>{
         notice.replaceWith(figure)
+        if(waiting) figure.before(waiting)
         img.src=src
       })
       figure.replaceWith(notice)
